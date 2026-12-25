@@ -3,8 +3,9 @@ import { EX, PLAN, WORKOUTS, LABEL, WARMUP, HOME, CARDIO } from './plan.js';
 import * as R from './rules.js';
 import { load, save, exportFile, onOtherTab } from './store.js';
 import { lineChart, weekChart, shortDate } from './charts.js';
+import * as sound from './sound.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kgText = (n) => (n == null ? '' : `${Math.round(n * 100) / 100} kg`);
@@ -109,7 +110,8 @@ function viewToday() {
   const ram = R.offerRamadan(state, t) ? `<section><div class="note"><h3>Ramadan starts around ${shortDate(state.settings.ramadan.start)}</h3>
       <p>Switch to 2 sets per exercise at the same weights until ${shortDate(state.settings.ramadan.end)}? You can change the dates in Settings.</p>
       <div class="row"><button class="main" data-do="ramadan-yes">Yes, 2 sets</button><button data-do="ramadan-no">No thanks</button></div></div></section>` : '';
-  return `${kneeCard}${kneeCard ? '<div style="height:24px"></div>' : ''}${state.active ? heroActive(state.active) : heroNew()}${doctor}${ram}
+  const fresh = ui.update ? `<section style="padding-bottom:24px"><div class="note"><p>A new version is ready. Your log stays as it is.</p><button class="main" data-do="update">Update now</button></div></section>` : '';
+  return `${fresh}${kneeCard}${kneeCard ? '<div style="height:24px"></div>' : ''}${state.active ? heroActive(state.active) : heroNew()}${doctor}${ram}
     <section><div class="between"><h2>This week</h2><span class="soft">${w.count} of ${state.settings.goal}${w.count > state.settings.goal ? ', bonus' : ''}</span></div>
     <ul class="days">${w.days.map((d, i) => { const s = d.sessions[0]; return `<li class="${d.date === t ? 'now' : ''}">${'SMTWTFS'[i]}<i class="${s ? s.type : ''}">${s ? LABEL[s.type] : d.home ? 'Home' : ''}</i></li>`; }).join('')}</ul></section>
     ${tip ? `<section><div class="note"><p>${esc(tip.text)}</p>${tip.action ? `<button data-do="${tip.action}">${esc(tip.label)}</button>` : ''}</div></section>` : ''}
@@ -125,6 +127,11 @@ function goalReps(e) {
   return Math.min(hi, Math.max(lo, prev.reps + (state.settings.cutting ? 0 : EX[e.ex].secs ? 5 : 1)));
 }
 
+const chip = (e, n, goal) => (n === goal ? 'goal' : n >= e.target.lo && n <= e.target.hi ? 'in' : '');
+function markGoal(e) {
+  const goal = goalReps(e);
+  document.querySelectorAll('.ex.open .reps button').forEach((b) => { b.className = chip(e, +b.dataset.n, goal); });
+}
 function exerciseOpen(a, e, i) {
   const d = EX[e.ex], full = e.stopped || (e.sets.length >= e.target.sets && !e.more);
   const from = d.secs ? Math.max(5, e.target.lo - 5) : Math.max(1, e.target.hi - 7), step = d.secs ? 5 : 1;
@@ -135,7 +142,7 @@ function exerciseOpen(a, e, i) {
       <button data-do="kg" data-i="${i}" data-by="1" aria-label="More weight">+</button></div>`;
   const reps = full ? '' : `<div><p class="between" style="margin-bottom:8px"><b>Set ${e.sets.length + 1} of ${Math.max(e.target.sets, e.sets.length + 1)}</b><span class="soft">Tap the ${d.secs ? 'seconds' : 'reps'} you did</span></p>
       <div class="reps">${Array.from({ length: 10 }, (_, k) => from + k * step).map((n) =>
-        `<button data-do="log" data-i="${i}" data-n="${n}" class="${n === goal ? 'goal' : n >= e.target.lo && n <= e.target.hi ? 'in' : ''}">${n}</button>`).join('')}</div></div>`;
+        `<button data-do="log" data-i="${i}" data-n="${n}" class="${chip(e, n, goal)}">${n}</button>`).join('')}</div></div>`;
   return `<div class="ex open" id="ex-${i}">
     <div><div class="between"><h2>${d.name}</h2><b style="white-space:nowrap;flex:none">${range(e.target, e.ex)}</b></div><p class="soft">${d.cue}</p></div>
     ${reason ? `<p class="flag">${reason}</p>` : ''}
@@ -280,7 +287,9 @@ function viewSettings() {
     <div class="set"><div>Weekly goal<small>Days beyond it are a bonus</small></div>${seg('goal', [2, 3, 4, 5], s.goal)}</div>
     <div class="set"><div>I’m cutting<small>Keeping your strength counts as success</small></div>${sw('cutting', s.cutting, 'I’m cutting')}</div>
     <div class="set"><div>Dumbbell steps<small>Kilos between two dumbbells at your gym</small></div>${seg('dbStep', [1, 2, 2.5], s.dbStep)}</div>
-    <div class="set"><div>Sound when rest ends<small>Your phone must be unlocked and not on silent</small></div>${sw('sound', s.sound, 'Sound when rest ends')}</div>
+    <div class="set"><div>Lock screen countdown<small>Shows the rest left, and chimes while locked. Pauses music from other apps.</small></div>${sw('lockTimer', s.lockTimer, 'Lock screen countdown')}</div>
+    <div class="set"><div>Chime when rest ends<small>${s.lockTimer ? 'Two soft notes, also on silent' : 'Plays over your music, but only with the app open and silent mode off'}</small></div>${sw('sound', s.sound, 'Chime when rest ends')}</div>
+    <div class="set"><div>Hear the chime<small>Volume follows your phone’s buttons</small></div><button data-do="sound-test">Play</button></div>
     <div class="set"><div>Ramadan: 2 sets each<small>Same weights, between these dates</small></div>${sw('ramadan', r.on === true, 'Ramadan mode')}</div>
     <div class="row" style="padding:12px 0"><label>From<input type="date" id="ram-start" data-change="ram-start" value="${r.start}"></label><label>To<input type="date" id="ram-end" data-change="ram-end" value="${r.end}"></label></div></section>
   <section id="exercises"><h2>Exercises</h2><p class="soft">Tap one to change it for good. For one day only, use Swap during the workout.</p>
@@ -289,7 +298,7 @@ function viewSettings() {
     <p class="soft" style="margin-top:10px">General exercise guidance, not a diagnosis. Numbness, tingling or pain down an arm also needs a doctor.</p></section>
   <section><h2>Backup</h2><p style="margin:8px 0 12px">Your log lives only on this phone. Deleting the app deletes it. ${state.lastExport ? `Last backup ${midDate(state.lastExport)}.` : 'No backup yet.'}</p>
     <div class="row"><button class="main" data-do="export">Back up now</button><button data-do="import">Restore</button></div>
-    <button class="text danger" data-do="erase-ask" style="margin-top:14px">Erase everything</button><p class="soft">Version ${VERSION}</p></section>`;
+    <button class="text danger" data-do="erase-ask" style="margin-top:14px">Erase everything</button><div class="between"><p class="soft">Version ${VERSION}</p><button class="text" data-do="${ui.update ? 'update' : 'update-check'}">${ui.update ? 'Update now' : 'Check for updates'}</button></div></section>`;
 }
 
 /* ---------- First launch ---------- */
@@ -398,9 +407,13 @@ function render() {
 }
 
 /* ---------- rest timer, clock, screen, sound ---------- */
-let beeped = 0, audio;
+let rung = 0;
 function tick() {
   const a = state.active, bar = $('rest');
+  if (live(a) && a.restEnd && Date.now() >= a.restEnd && rung !== a.restEnd) {
+    rung = a.restEnd;
+    if (Date.now() - a.restEnd < 3000) sound.due(a.restEnd);
+  }
   const show = ui.view === 'workout' && live(a) && a.restEnd && Date.now() < a.restEnd + 6e4;
   bar.hidden = !show;
   if (ui.view === 'workout' && live(a) && $('clock')) $('clock').textContent = clockText(a);
@@ -412,23 +425,30 @@ function tick() {
   }
   bar.classList.toggle('over', over);
   bar.querySelector('.num').textContent = over ? 'Go' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-  bar.querySelector('i').style.transform = `scaleX(${Math.max(0, left / a.restTotal)})`;
-  const e = typeof ui.open === 'number' ? a.entries[ui.open] : null;
-  bar.querySelector('p').textContent = e && !complete(e) ? `Next: ${EX[e.ex].name}, set ${e.sets.length + 1}` : 'Rest';
+  bar.querySelector('i').style.transform = `scaleX(${Math.min(1, Math.max(0, left / a.restTotal))})`;
+  const e = upNext(a);
+  bar.querySelector('p').textContent = e ? `Next: ${EX[e.ex].name}, set ${e.sets.length + 1}` : 'Rest';
   bar.querySelectorAll('button')[1].textContent = over ? 'Close' : 'Skip';
-  if (over && beeped !== a.restEnd) { beeped = a.restEnd; if (left > -3) beep(); }
 }
 setInterval(() => state && tick(), 250);
-function unlockAudio() { try { audio ??= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch { /* no sound */ } }
-function beep() {
-  if (!state.settings.sound || !audio) return;
-  [0, 0.25, 0.5].forEach((d) => {
-    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
-    o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-    o.start(t); o.stop(t + 0.2);
+function upNext(a) {
+  const open = typeof ui.open === 'number' ? a.entries[ui.open] : null;
+  return open && !complete(open) ? open : a.entries.find((e) => !complete(e)) ?? null;
+}
+// Runs after every tap, because phones only let a tap start sound.
+function syncRest() {
+  const a = state.active;
+  if (!live(a) || !a.restEnd) { sound.stop(); return; }
+  if (a.restEnd <= Date.now()) return;
+  const e = upNext(a);
+  sound.rest({
+    end: a.restEnd, lock: state.settings.lockTimer, chime: state.settings.sound, album: LABEL[a.type],
+    title: e ? `Rest, then set ${e.sets.length + 1} of ${Math.max(e.target.sets, e.sets.length + 1)}` : 'Rest',
+    next: e ? `${EX[e.ex].name}${e.kg != null ? `, ${kgText(e.kg)}` : ''}` : LABEL[a.type],
   });
 }
+function skipRest() { if (state.active) { state.active.restEnd = null; persist(); } sound.stop(); tick(); }
+sound.controls({ skip: skipRest, resume: syncRest });
 let lockP = null;
 async function wake() {
   const want = ui.view === 'workout' && live(state.active) && document.visibilityState === 'visible';
@@ -437,7 +457,16 @@ async function wake() {
     else if (!want && lockP) { const l = await lockP; lockP = null; l?.release(); }
   } catch { lockP = null; }
 }
-document.addEventListener('visibilitychange', () => { if (state && document.visibilityState === 'visible') render(); });
+let seen = today();
+document.addEventListener('visibilitychange', () => {
+  if (!state) return;
+  if (document.visibilityState !== 'visible') { keepNote(); if (state.active) persist(); return; }
+  // Redraw only for a new day, and never over something half typed.
+  if (seen !== today() && state.ready && !ui.sheet && !document.activeElement?.matches('input, textarea')) { seen = today(); render(); }
+  else { tick(); wake(); }
+  if (sound.cutOff()) { sound.again(); syncRest(); }
+  checkUpdate();
+});
 
 /* ---------- workout actions ---------- */
 function begin(type, mode, date = today(), past = false) {
@@ -476,22 +505,22 @@ const actions = {
   tab: (d) => { ui.view = d.v; ui.sheet = null; ui.month = null; render(); },
   pick: () => openSheet('pick'),
   'pick-type': (d) => { ui.pick = d.type; ui.sheet = null; render(); },
-  start: (d) => { unlockAudio(); begin(d.type, d.mode); },
+  start: (d) => begin(d.type, d.mode),
   nottoday: () => openSheet('nottoday'),
   'home-done': () => { const t = today(); if (!state.home.includes(t)) state.home.push(t); ui.sheet = null; commit(); toast('Nice. That’s logged.'); },
-  resume: () => { unlockAudio(); ui.view = 'workout'; openNext(); if (!state.active.past && !state.active.warm && !setsDone(state.active)) ui.open = 'warm'; render(); },
+  resume: () => { ui.view = 'workout'; openNext(); if (!state.active.past && !state.active.warm && !setsDone(state.active)) ui.open = 'warm'; render(); },
   close: () => { if (state.active.past) { openSheet('discard'); return; } ui.view = 'today'; render(); },
   'ask-discard': () => openSheet('discard'),
   discard: () => { const p = state.active.past; state.active = null; ui.sheet = null; ui.view = p ? 'history' : 'today'; commit(); },
   open: (d) => { ui.open = d.i === 'warm' || d.i === 'cardio' ? d.i : +d.i; ui.jump = true; if (typeof ui.open === 'number') delete entryOf(d).skipped; render(); },
-  warm: () => { unlockAudio(); state.active.warm = true; touch(); openNext(); commit(); },
+  warm: () => { state.active.warm = true; touch(); openNext(); commit(); },
   next: () => { openNext(); render(); },
   kg: (d) => { const e = entryOf(d), st = R.plateStep(state, e.ex); e.kg = Math.max(0, Math.round(((e.kg ?? 0) + st * +d.by) * 100) / 100); commit(); },
   log: (d) => {
     if (Date.now() - lastLog < 1200) return; // a double tap must not log two sets
     const e = entryOf(d), a = state.active;
     if (EX[e.ex].load !== 'body' && !(e.kg > 0)) { toast('Set the weight first.'); $(`kg-${d.i}`)?.focus(); return; }
-    lastLog = Date.now(); unlockAudio();
+    lastLog = Date.now();
     e.sets.push({ kg: EX[e.ex].load === 'body' ? null : e.kg, reps: +d.n, t: Date.now() });
     delete e.more; touch();
     const done = e.sets.length >= e.target.sets;
@@ -532,8 +561,8 @@ const actions = {
   'cardio-min': (d) => { const a = state.active, c = { type: CARDIO[0], min: 10, ...a.cardioDraft }; c.min = Math.max(1, c.min + +d.by); a.cardioDraft = c; commit(); },
   'cardio-save': () => { const a = state.active; a.cardio = { type: CARDIO[0], min: 10, ...a.cardioDraft }; delete a.cardioSkipped; a.restEnd = null; touch(); openNext(); commit(); },
   'cardio-skip': () => { state.active.cardioSkipped = true; state.active.cardio = null; openNext(); commit(); },
-  'rest-more': () => { const a = state.active; a.restEnd = Math.max(a.restEnd, Date.now()) + 3e4; a.restTotal += 30; persist(); tick(); },
-  'rest-skip': () => { state.active.restEnd = null; persist(); tick(); },
+  'rest-more': () => { const a = state.active; a.restEnd = Math.max(a.restEnd, Date.now()) + 3e4; a.restTotal = Math.max(a.restTotal, (a.restEnd - Date.now()) / 1000); persist(); tick(); },
+  'rest-skip': skipRest,
   finish: () => { if (setsDone(state.active)) openSheet('finish'); else openSheet('discard'); },
   feel: (d) => { keepNote(); state.active.feel = d.v; persist(); renderSheet(); },
   save: finishSave,
@@ -571,8 +600,9 @@ const actions = {
   'block-keep': () => { state.blockStart = today(); ui.sheet = null; commit(); },
   export: async () => { const r = await exportFile(state, today()); if (r === 'cancelled') return; state.lastExport = today(); commit(); toast('Backup saved'); },
   import: () => {
-    const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json';
-    f.onchange = async () => { try { openSheet('restore', { data: R.readBackup(await f.files[0].text()) }); } catch { toast('That file isn’t a backup from this app.'); } };
+    const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.hidden = true; document.body.append(f);
+    f.oncancel = () => f.remove();
+    f.onchange = async () => { f.remove(); try { openSheet('restore', { data: R.readBackup(await f.files[0].text()) }); } catch { toast('That file isn’t a backup from this app.'); } };
     f.click();
   },
   restore: () => { const rev = state.rev; state = { ...ui.sheet.data, rev, active: null }; ui.sheet = null; ui.view = 'today'; commit(); toast('Backup restored'); },
@@ -584,29 +614,34 @@ const actions = {
     state.ready = true; navigator.storage?.persist?.().catch(() => {}); commit();
   },
   'in-browser': () => { ui.inBrowser = true; render(); },
-  update: () => { navigator.serviceWorker.getRegistration().then((r) => r?.waiting?.postMessage('go')); },
+  update: () => { navigator.serviceWorker.getRegistration().then((r) => (r?.waiting ? r.waiting.postMessage('go') : location.reload())); },
+  'update-check': async () => { await checkUpdate(true); if (!ui.update) toast('Checking. If there is an update, it shows up here.'); },
+  'sound-test': () => { sound.test(state.settings.lockTimer).then(() => toast('You should hear two soft notes.'), (e) => toast(`Your phone blocked the sound (${e.name}).`)); },
   'sheet-close': () => { if (ui.sheet?.name === 'finish') { keepNote(); persist(); } ui.sheet = null; render(); },
 };
 function keepNote() { const n = $('note'); if (n && state.active) state.active.note = n.value; }
 
 const changes = {
-  kg: (v, d) => { const n = number(v); entryOf(d).kg = n != null && n >= 0 && n <= 500 ? n : entryOf(d).kg; persist(); render(); },
-  cmin: (v) => { const n = number(v); state.active.cardioDraft = { type: CARDIO[0], ...state.active.cardioDraft, min: n >= 1 && n <= 180 ? Math.round(n) : 10 }; commit(); },
+  kg: (v, d) => { const n = number(v), e = entryOf(d); if (n != null && n >= 0 && n <= 500) { e.kg = n; markGoal(e); persist(); } },
+  cmin: (v) => { const n = number(v); if (n >= 1 && n <= 180) { state.active.cardioDraft = { type: CARDIO[0], ...state.active.cardioDraft, min: Math.round(n) }; persist(); } },
   note: (v) => { if (state.active) { state.active.note = v; persist(); } },
   lift: (v) => { ui.lift = v; render(); },
   'ram-start': (v) => { if (v) { state.settings.ramadan.start = v; commit(); } },
   'ram-end': (v) => { if (v) { state.settings.ramadan.end = v; commit(); } },
-  'set-kg': (v) => { const n = number(v); if (n >= 0 && n <= 500) state.active.entries[ui.sheet.i].sets[ui.sheet.k].kg = n; commit(); },
-  'set-reps': (v) => { const n = number(v); if (n >= 1 && n <= 600) state.active.entries[ui.sheet.i].sets[ui.sheet.k].reps = Math.round(n); commit(); },
+  'set-kg': (v) => { const n = number(v); if (n != null && n >= 0 && n <= 500) { state.active.entries[ui.sheet.i].sets[ui.sheet.k].kg = n; persist(); } },
+  'set-reps': (v) => { const n = number(v); if (n >= 1 && n <= 600) { state.active.entries[ui.sheet.i].sets[ui.sheet.k].reps = Math.round(n); persist(); } },
 };
 
 document.addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-do]');
-  if (!b || !state) return;
-  if (b.dataset.do === 'shade') { if (ev.target === b) actions['sheet-close'](); return; }
-  actions[b.dataset.do]?.(b.dataset);
+  if (!state) return;
+  const b = ev.target.closest('[data-do]'), act = b?.dataset.do;
+  if (act === 'shade') { if (ev.target === b) actions['sheet-close'](); }
+  else if (b) actions[act]?.(b.dataset);
+  if (act !== 'sound-test') syncRest();
 });
-document.addEventListener('change', (ev) => { const k = ev.target.dataset?.change; if (k) changes[k](ev.target.value, ev.target.dataset); });
+// Text boxes count as you type. Waiting for "change" loses the number when the next tap is a rep button.
+document.addEventListener('input', (ev) => { const k = ev.target.dataset?.change; if (k && ev.target.matches('input:not([type=date]), textarea')) changes[k](ev.target.value, ev.target.dataset); });
+document.addEventListener('change', (ev) => { const k = ev.target.dataset?.change; if (k && ev.target.matches('select, input[type=date]')) changes[k](ev.target.value, ev.target.dataset); });
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && ui.sheet) actions['sheet-close']();
   if (ev.key === 'Enter' && ev.target.matches('input')) ev.target.blur();
@@ -623,9 +658,19 @@ if (live(state.active) && Date.now() - state.active.last < 3 * 36e5) {
 render();
 onOtherTab((s) => { if (s.rev > state.rev) { state = s; render(); } });
 
+let reg = null, checked = Date.now();
+async function checkUpdate(force) {
+  if (!reg || (!force && Date.now() - checked < 36e5)) return;
+  checked = Date.now();
+  await reg.update().catch(() => {});
+}
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  const reg = await navigator.serviceWorker.register('./sw.js').catch(() => null);
-  const offer = () => toast('A new version is ready.', 'update', 'Update');
+  reg = await navigator.serviceWorker.register('./sw.js').catch(() => null);
+  const offer = () => {
+    ui.update = true;
+    if (ui.view === 'workout' || ui.sheet || !state.ready) return; // never in the middle of something
+    render(); toast('A new version is ready.', 'update', 'Update');
+  };
   if (reg?.waiting && navigator.serviceWorker.controller) offer();
   reg?.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(); }); });
   let had = !!navigator.serviceWorker.controller;

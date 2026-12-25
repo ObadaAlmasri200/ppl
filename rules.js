@@ -15,7 +15,7 @@ export const weekStart = (s) => addDays(s, -weekday(s));
 export function blankState() {
   return {
     v: 1, rev: 0, ready: false,
-    settings: { goal: 3, cutting: true, dbStep: 2.5, sound: true, ramadan: { on: null, start: '2027-02-08', end: '2027-03-09' } },
+    settings: { goal: 3, cutting: true, dbStep: 2.5, sound: true, lockTimer: true, ramadan: { on: null, start: '2027-02-08', end: '2027-03-09' } },
     starts: {}, swaps: {}, sessions: [], body: [], home: [],
     knee: { locked: false }, blockStart: null, lastExport: null, active: null,
   };
@@ -328,7 +328,7 @@ export function readBackup(text) {
     ready: true,
     settings: {
       goal: Math.min(7, Math.max(1, num(s.goal) ?? 3)), cutting: s.cutting !== false,
-      dbStep: [1, 2, 2.5].includes(s.dbStep) ? s.dbStep : 2.5, sound: s.sound !== false,
+      dbStep: [1, 2, 2.5].includes(s.dbStep) ? s.dbStep : 2.5, sound: s.sound !== false, lockTimer: s.lockTimer !== false,
       ramadan: { on: typeof r.on === 'boolean' ? r.on : null, start: isDate(r.start) ? r.start : base.settings.ramadan.start, end: isDate(r.end) ? r.end : base.settings.ramadan.end },
     },
     starts: Object.fromEntries(Object.entries(raw.starts || {}).filter(([k, v]) => EX[k] && num(v) != null)),
